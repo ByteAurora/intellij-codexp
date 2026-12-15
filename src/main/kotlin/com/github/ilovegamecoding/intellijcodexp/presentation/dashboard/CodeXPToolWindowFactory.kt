@@ -11,6 +11,7 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.wm.ToolWindow
 import com.intellij.openapi.wm.ToolWindowFactory
+import com.intellij.openapi.wm.ToolWindowManager
 import com.intellij.ui.content.ContentFactory
 import java.awt.CardLayout
 import java.awt.event.HierarchyEvent
@@ -37,15 +38,16 @@ internal class CodeXPDashboardRoot(
     dashboardDisposable: Disposable,
 ) : JPanel(CardLayout()) {
     private val cards get() = layout as CardLayout
+    private val codeXPService = ApplicationManager.getApplication().getService(CodeXPService::class.java)
+    private val collection = CodeXPCollectionPanel(codeXPService)
 
     init {
-        val codeXPService = ApplicationManager.getApplication().getService(CodeXPService::class.java)
         val dashboard = CodeXPDashboardPanel()
-        val collection = CodeXPCollectionPanel(codeXPService)
         Disposer.register(dashboardDisposable, collection)
         add(dashboard, "dashboard")
         add(collection, "collection")
         dashboard.onCollectionRequested = { cards.show(this, "collection") }
+        dashboard.onNewCollectionRequested = { openCollectionItem() }
         collection.onBack = { cards.show(this, "dashboard") }
         dashboard.onSettings = { ShowSettingsUtil.getInstance().showSettingsDialog(project, "CodeXP") }
         dashboard.onGuide = { CodeXPGuideUi.open(project) }
@@ -64,11 +66,39 @@ internal class CodeXPDashboardRoot(
         controller.initialize()
     }
 
+    fun openCollectionItem(id: String? = null) {
+        if (project.isDisposed) return
+        val snapshot = codeXPService.collectionSnapshot()
+        val item = snapshot.entries.firstOrNull { it.owned && if (id == null) it.unseen else it.id == id } ?: return
+        cards.show(this, "collection")
+        collection.apply(snapshot)
+        collection.openItem(item)
+    }
+
     fun showDestination(destination: GuideDestination) {
         when (destination) {
             GuideDestination.DASHBOARD -> cards.show(this, "dashboard")
             GuideDestination.COLLECTION -> cards.show(this, "collection")
             GuideDestination.SETTINGS -> ShowSettingsUtil.getInstance().showSettingsDialog(project, "CodeXP")
+        }
+    }
+
+    companion object {
+        fun activate(
+            project: Project,
+            action: (CodeXPDashboardRoot) -> Unit,
+        ) {
+            if (project.isDisposed) return
+            val window = ToolWindowManager.getInstance(project).getToolWindow("CodeXP Dashboard") ?: return
+            window.activate({
+                if (!project.isDisposed) {
+                    (
+                        window.contentManager.contents
+                            .firstOrNull()
+                            ?.component as? CodeXPDashboardRoot
+                    )?.let(action)
+                }
+            })
         }
     }
 }

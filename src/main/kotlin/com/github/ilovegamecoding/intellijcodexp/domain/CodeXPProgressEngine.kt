@@ -1,5 +1,8 @@
 package com.github.ilovegamecoding.intellijcodexp.domain
 
+import com.github.ilovegamecoding.intellijcodexp.domain.collection.CollectionContent
+import com.github.ilovegamecoding.intellijcodexp.domain.collection.CollectionContentItem
+import com.github.ilovegamecoding.intellijcodexp.domain.collection.CollectionRoute
 import com.github.ilovegamecoding.intellijcodexp.enums.Event
 import com.github.ilovegamecoding.intellijcodexp.models.CodeXPChallenge
 import com.github.ilovegamecoding.intellijcodexp.models.CodeXPChallengeFactory
@@ -112,7 +115,26 @@ data class CodeXPProgressResult(
     val newChallenge: CodeXPChallenge? = null,
     val xpChanges: List<CodeXPChange> = emptyList(),
     val choiceAward: com.github.ilovegamecoding.intellijcodexp.domain.collection.ChoiceAward? = null,
+    val collectionUnlocks: List<CollectionContentItem> = emptyList(),
 )
+
+/** A retry can commit an older unlock, but must not attach it to an unrelated celebration. */
+internal fun CodeXPProgressResult.committedUnlocks(
+    acquiredIds: Set<String>,
+    content: CollectionContent,
+): List<CollectionContentItem> {
+    if (acquiredIds.isEmpty()) return emptyList()
+    val oldLevel = xpChanges.firstOrNull()?.beforeLevelInfo?.level ?: 0
+    val newLevel = xpChanges.lastOrNull()?.currentLevelInfo?.level ?: 0
+    val ordinal = completedChallenge?.let(CodeXPChallengeFactory::sequenceNumber)
+    return acquiredIds.mapNotNull(content::find).filter { item ->
+        when (item.route) {
+            CollectionRoute.LEVEL -> oldLevel > 0 && item.target > oldLevel && item.target <= newLevel
+            CollectionRoute.CHALLENGE -> item.target.toLong() == ordinal
+            CollectionRoute.CHOICE -> false
+        }
+    }
+}
 
 data class CodeXPChange(
     val beforeLevelInfo: CodeXPLevel,

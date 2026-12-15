@@ -94,6 +94,10 @@ internal object AchievementPainter {
             }
         }
         paintLevelNumbers(p.g, level, effect.options, age, p.text)
+        effect.unlockLine?.let {
+            val transitionY = if (quiet || reduced) 90.0 else 137.0
+            p.text(it, 0.0, transitionY + maxOf(24.0, 14.0 / p.scale), 12.0, p.gold, fitFullLine = true)
+        }
     }
 
     private fun challenge(
@@ -110,6 +114,8 @@ internal object AchievementPainter {
         var headerY: Double? = if (quiet) 43.0 else 59.0
         var nameY = if (quiet) 67.0 else 85.0
         var rewardY = if (quiet) 114.0 else 139.0
+        val unlock = effect.unlockLine.takeIf { effect.level == null }
+        var unlockGap = maxOf(24.0, 14.0 / p.scale)
         if (effect.crest != null) {
             var scale = if (quiet) .72 else 1.0
             var centerY = if (quiet) -45.0 else -43.0
@@ -118,7 +124,7 @@ internal object AchievementPainter {
                 val row = maxOf(17.0 / p.scale, 27.0)
                 val gap = 3.0 / p.scale
                 val showHeader = p.scale >= .32
-                val labels = row * if (showHeader) 3 else 2
+                val labels = row * ((if (showHeader) 3 else 2) + if (unlock == null) 0 else 1)
                 scale = minOf(scale, (390.0 - labels - 3 * gap) / 230.0).coerceAtLeast(.01)
                 val art = 230 * scale
                 centerY = -(gap + labels) / 2
@@ -126,6 +132,7 @@ internal object AchievementPainter {
                 headerY = firstRow.takeIf { showHeader }
                 nameY = if (showHeader) firstRow + row else firstRow
                 rewardY = nameY + row
+                unlockGap = row
             }
             paintCrest(p.g, effect, seconds, age, scale, centerY)
             val progress = if (reduced) 1.0 else ease((age - 280) / 340.0)
@@ -156,6 +163,7 @@ internal object AchievementPainter {
         p.text(name, 0.0, nameY, if (quiet) 16.0 else 21.0, p.text)
         if (!compact && challenge.count == 1) p.text(challenge.description, 0.0, if (quiet) 89.0 else 110.0, 11.0, p.muted)
         p.text(xpText(challenge.reward), 0.0, rewardY, if (quiet) 14.0 else 17.0, p.gold, alpha = if (reduced) 1.0 else ease((age - 700) / 350.0))
+        unlock?.let { p.text(it, 0.0, rewardY + unlockGap, 12.0, p.gold, fitFullLine = true) }
     }
 
     private fun paintCrestCheck(
@@ -444,12 +452,19 @@ internal object AchievementPainter {
             alpha: Double = 1.0,
             tracked: Boolean = false,
             backing: Boolean = true,
+            fitFullLine: Boolean = false,
         ) {
             g.font = Font(family, if (size > 15 && family != Font.SERIF) Font.BOLD else Font.PLAIN, 1).deriveFont(maxOf(size, 11 / scale).toFloat())
-            val metrics = g.fontMetrics
             val limit = (availableWidth - 24 / scale).coerceAtLeast(1.0)
             var label = if (tracked) value.toCharArray().joinToString(" ") else value
-            while (metrics.stringWidth(label) > limit && label.length > 1) label = label.dropLast(if (label.endsWith("…")) 2 else 1) + "…"
+            if (fitFullLine) {
+                val width = g.font.getStringBounds(label, g.fontRenderContext).width
+                if (width > limit) g.font = g.font.deriveFont((g.font.size2D * limit / width).toFloat().coerceAtLeast(1f))
+            }
+            val metrics = g.fontMetrics
+            if (!fitFullLine) {
+                while (metrics.stringWidth(label) > limit && label.length > 1) label = label.dropLast(if (label.endsWith("…")) 2 else 1) + "…"
+            }
             val width = metrics.stringWidth(label).toDouble()
             if (backing && size <= 24) {
                 g.color = color(base, .94 * alpha)

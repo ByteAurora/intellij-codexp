@@ -131,7 +131,7 @@ To reproduce one matrix entry locally:
 ```
 
 Without `verificationIde`, local verification still checks the recommended IDEs
-and IntelliJ IDEA 2026.2.1. Full CI can take several minutes.
+and IntelliJ IDEA 2026.2.1 and 2026.3.1. Full CI can take several minutes.
 
 When waiting on a pull request:
 
