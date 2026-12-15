@@ -43,5 +43,6 @@ internal object CodeXPGuideCatalog {
                     GuideStep("mini", GuideDestination.SETTINGS),
                 ),
             ),
+            GuideRelease("collection-unlocks-2.4", "2.4.0", listOf(GuideStep("unlocks", GuideDestination.COLLECTION))),
         )
 }

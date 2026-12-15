@@ -23,8 +23,9 @@ class CollectionContent(
     val items: List<CollectionContentItem>,
 ) {
     val catalog = CollectionCatalog(items.map { it.definition })
+    private val byId = items.associateBy { it.definition.id }
 
-    fun find(id: String): CollectionContentItem? = items.firstOrNull { it.definition.id == id }
+    fun find(id: String): CollectionContentItem? = byId[id]
 }
 
 /** Stable IDs and approved artwork. All provisional RC thresholds are in CodeXPGrowthPolicy. */
