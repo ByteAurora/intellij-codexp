@@ -37,9 +37,13 @@ def main():
     vendor = next((p for p in [Path.home() / "Applications/IntelliJ IDEA.app", Path("/Applications/IntelliJ IDEA.app")] if (p / "Contents/MacOS/idea").is_file()), None)
     if vendor is None:
         raise SystemExit("Install the official IntelliJ IDEA Mac app first")
-    package = repo / "build/distributions/intellij-codexp-2.3.0.zip"
+    version = re.search(r"^pluginVersion\s*=\s*(\d+\.\d+\.\d+)\s*$", (repo / "gradle.properties").read_text(), re.M)
+    if not version:
+        raise SystemExit("Expected a stable pluginVersion")
+    version = version.group(1)
+    package = repo / f"build/distributions/intellij-codexp-{version}.zip"
     package_hash = hashlib.sha256(package.read_bytes()).hexdigest()
-    app_name = "CodeXP 2.3.0 RC" + ("" if args.name == "user" else " - " + args.name)
+    app_name = f"CodeXP {version} RC" + ("" if args.name == "user" else " - " + args.name)
     app = root / (app_name + ".app")
     launch_record = root / "launch.json"
     processes = subprocess.check_output(["ps", "-axo", "command="], text=True)
@@ -62,10 +66,10 @@ def main():
     plugins = root / "plugins"
     plugins.mkdir(exist_ok=True)
     with zipfile.ZipFile(package) as archive:
-        jar_name = "intellij-codexp/lib/intellij-codexp-2.3.0.jar"
+        jar_name = f"intellij-codexp/lib/intellij-codexp-{version}.jar"
         with zipfile.ZipFile(io.BytesIO(archive.read(jar_name))) as jar:
             xml = jar.read("META-INF/plugin.xml").decode()
-            if "<version>2.3.0</version>" not in xml:
+            if f"<version>{version}</version>" not in xml:
                 raise SystemExit("Unexpected plugin version")
             if any(not name.endswith("/") and ("/preview/" in name or "CollectionProductFixtures" in name) for name in jar.namelist()):
                 raise SystemExit("Development fixture classes must not ship")

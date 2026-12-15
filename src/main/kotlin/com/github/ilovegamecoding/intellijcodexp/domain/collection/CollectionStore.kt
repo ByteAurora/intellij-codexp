@@ -45,6 +45,10 @@ class CollectionStore(
 
     fun snapshot(): CodeXPCollectionState = synchronized(lock) { state.detachedCopy() }
 
+    internal fun restore(snapshot: CodeXPCollectionState) {
+        synchronized(lock) { state = snapshot.detachedCopy() }
+    }
+
     internal fun update(
         session: CollectionSession,
         action: (CodeXPCollectionState) -> CollectionResult,

@@ -92,7 +92,8 @@ class CodeXPGuideTest : BasePlatformTestCase() {
                 .actionPerformed(ActionEvent(panel.introTab, 0, "RIGHT"))
             assertTrue(panel.updatesTab.isSelected)
             assertFalse(panel.introTab.isSelected)
-            assertEquals(4, panel.steps.maximum)
+            assertEquals(1, panel.steps.maximum)
+            assertEquals(CodeXPBundle.message("guide.unlocks.title"), panel.heading.text)
             assertFalse(panel.previous.isVisible)
             panel.updatesTab.actionMap
                 .get("LEFT")
@@ -158,9 +159,7 @@ class CodeXPGuideTest : BasePlatformTestCase() {
         val dialog = CodeXPGuideDialog(project, guide, progress) {}
         try {
             repeat(
-                CodeXPGuideCatalog.releases
-                    .last()
-                    .steps.size,
+                guide.pending()!!.steps.size,
             ) { dialog.guidePanel.next.doClick() }
             assertTrue(dialog.isDisposed)
             assertNull(guide.pending())
@@ -197,7 +196,7 @@ class CodeXPGuideTest : BasePlatformTestCase() {
         guide.initialize(true)
         val run = guide.pending()!!
         assertFalse(run.intro)
-        assertEquals(listOf("collections-2.3"), run.releases.map { it.id })
+        assertEquals(listOf("collections-2.3", "collection-unlocks-2.4"), run.releases.map { it.id })
         guide.complete(guide.open(true))
         assertNotNull("Replaying the basic tutorial must not consume unread update pages", guide.pending())
         guide.complete(run)

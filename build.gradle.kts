@@ -85,6 +85,7 @@ intellijPlatform {
             } else {
                 recommended()
                 create(IntelliJPlatformType.IntellijIdeaUltimate, "2026.2.1")
+                create(IntelliJPlatformType.IntellijIdeaUltimate, "2026.3.1")
             }
         }
     }

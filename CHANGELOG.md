@@ -5,6 +5,16 @@
 ## [Unreleased]
 
 ### Added
+- Mark all new collection items as seen at once.
+- See newly unlocked crests and titles in level-up and challenge celebrations, and open them from the New count on the dashboard.
+- Open the items from an IntelliJ notification without changing your equipment.
+
+### Changed
+- Support JetBrains IDEs through 2026.3 while retaining support for 2023.3 and newer.
+
+## [2.3.0] - 2026-11-06
+
+### Added
 - Get a short first-use guide and separate update notes, with resume, skip, and replay from the dashboard or Tools menu.
 - Recognize choice credits by a shared ticket icon and balance in the dashboard and collection.
 - See your current level in your equipped mini crest. Drag it freely, right-click to choose 96, 128, 164 or 256 px or hide it, and restore its position from settings.
@@ -129,7 +139,8 @@
 - Define events to detect and add challenges for each event
 - Implement notification alert feature for leveling up or completing challenges
 
-[Unreleased]: https://github.com/ByteAurora/intellij-codexp/compare/v2.2.0...HEAD
+[Unreleased]: https://github.com/ByteAurora/intellij-codexp/compare/v2.3.0...HEAD
+[2.3.0]: https://github.com/ByteAurora/intellij-codexp/compare/v2.2.0...v2.3.0
 
 [2.2.0]: https://github.com/ByteAurora/intellij-codexp/compare/v2.1.1...v2.2.0
 

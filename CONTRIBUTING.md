@@ -28,6 +28,15 @@ xvfb-run --auto-servernum ./gradlew check koverXmlReport buildPlugin
 
 Do not skip the window-ownership tests or force headless mode for release validation.
 
+## Local Mac Release Candidate
+
+Build with `./gradlew buildPlugin`, then run `bash scripts/run-release-candidate.sh`.
+The isolated IDE uses a synthetic 2.2.0 profile and two sample projects in
+`build/release-candidate/user`. Reopening preserves test progress. Close the
+test IDE before changing builds. For paint timings use
+`bash scripts/run-release-candidate.sh collection-motion large-reward --measure-animation`.
+The log records paint times, not monitor presentation timestamps.
+
 ## Pull Requests
 
 Before opening a pull request:
