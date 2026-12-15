@@ -119,4 +119,13 @@ class CollectionEngine(
             if (!state.unseenIds.remove(id)) return@update CollectionResult(CollectionOutcome.UNCHANGED)
             CollectionResult(CollectionOutcome.APPLIED)
         }
+
+    internal fun acknowledgeAll(
+        session: CollectionSession,
+        visibleIds: Set<String>,
+    ): CollectionResult =
+        store.update(session) { state ->
+            val changed = state.unseenIds.removeAll { it in visibleIds && it in state.ownedIds }
+            CollectionResult(if (changed) CollectionOutcome.APPLIED else CollectionOutcome.UNCHANGED)
+        }
 }

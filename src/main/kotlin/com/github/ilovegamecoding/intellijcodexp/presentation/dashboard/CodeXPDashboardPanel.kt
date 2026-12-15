@@ -66,8 +66,10 @@ internal class CodeXPDashboardPanel(
             icon = IconLoader.findIcon("/expui/general/groups.svg", AllIcons::class.java) ?: AllIcons.Nodes.Artifact,
         )
     val choiceBalance = DashboardChoiceBalance()
+    val newCollectionButton: JButton = CodeXPButton(CodeXPButtonStyle.SECONDARY, controlsReducedMotion)
     val equippedTitle = dashboardLabel(size = 12f, color = DashboardPalette.gold)
     var onCollectionRequested: () -> Unit = {}
+    var onNewCollectionRequested: () -> Unit = {}
     var onNicknameChanged: (String) -> Unit = {}
     var onSettings: () -> Unit = {}
     var onGuide: () -> Unit = {}
@@ -107,19 +109,30 @@ internal class CodeXPDashboardPanel(
                 settingsButton.setBounds((width - JBUI.scale(42)).coerceAtLeast(0), JBUI.scale(4), JBUI.scale(36), JBUI.scale(36))
                 guideButton.setBounds((width - JBUI.scale(80)).coerceAtLeast(0), JBUI.scale(4), JBUI.scale(36), JBUI.scale(36))
                 collectionButton.setBounds(inset - JBUI.scale(3), JBUI.scale(4), JBUI.scale(36), JBUI.scale(36))
+                val badgeX = collectionButton.x + collectionButton.width + JBUI.scale(4)
+                val badgeWidth = newCollectionButton.preferredSize.width.coerceAtLeast(JBUI.scale(68))
+                val badgeBelow = newCollectionButton.isVisible && badgeX + badgeWidth + JBUI.scale(4) > guideButton.x
+                val badgeHeight = if (badgeBelow) JBUI.scale(32) else 0
+                newCollectionButton.setBounds(
+                    if (badgeBelow) inset else badgeX,
+                    JBUI.scale(if (badgeBelow) 43 else 8),
+                    minOf(badgeWidth, contentWidth),
+                    JBUI.scale(28),
+                )
                 val creditHeight = if (choiceBalance.isVisible) JBUI.scale(28) else 0
-                choiceBalance.setBounds(inset, JBUI.scale(46), contentWidth, creditHeight)
-                nickname.setBounds(inset, JBUI.scale(48) + creditHeight, contentWidth, JBUI.scale(28))
+                val offset = creditHeight + badgeHeight
+                choiceBalance.setBounds(inset, JBUI.scale(46) + badgeHeight, contentWidth, creditHeight)
+                nickname.setBounds(inset, JBUI.scale(48) + offset, contentWidth, JBUI.scale(28))
                 val titleHeight = if (equippedTitle.isVisible) JBUI.scale(22) else 0
-                equippedTitle.setBounds(inset, JBUI.scale(76) + creditHeight, contentWidth, titleHeight)
+                equippedTitle.setBounds(inset, JBUI.scale(76) + offset, contentWidth, titleHeight)
                 val gap = JBUI.scale(12)
                 val summaryWidth = remaining.preferredSize.width.coerceAtMost(contentWidth)
                 // Numeric changes must not resize the crest; reflow only when the panel is resized.
                 val stacked = contentWidth < JBUI.scale(360)
                 val headerHeight = JBUI.scale(if (stacked) 44 else 22)
-                val crestHeight = (height - JBUI.scale(76 + 44) - headerHeight - titleHeight - creditHeight).coerceAtLeast(0)
-                crest.setBounds(JBUI.scale(8), JBUI.scale(76) + titleHeight + creditHeight, (width - JBUI.scale(16)).coerceAtLeast(0), crestHeight)
-                val y = JBUI.scale(76) + titleHeight + creditHeight + crestHeight
+                val crestHeight = (height - JBUI.scale(76 + 44) - headerHeight - titleHeight - offset).coerceAtLeast(0)
+                crest.setBounds(JBUI.scale(8), JBUI.scale(76) + titleHeight + offset, (width - JBUI.scale(16)).coerceAtLeast(0), crestHeight)
+                val y = JBUI.scale(76) + titleHeight + offset + crestHeight
                 xpText.setBounds(inset, y, if (stacked) contentWidth else (contentWidth - summaryWidth - gap).coerceAtLeast(0), JBUI.scale(22))
                 remaining.setBounds(width - inset - summaryWidth, y + if (stacked) JBUI.scale(22) else 0, summaryWidth, JBUI.scale(22))
                 xpBar.setBounds(inset, y + headerHeight + JBUI.scale(4), contentWidth, JBUI.scale(5))
@@ -164,10 +177,19 @@ internal class CodeXPDashboardPanel(
         collectionButton.accessibleContext.accessibleName = collectionButton.toolTipText
         listOf(settingsButton, guideButton, collectionButton).forEach { it.border = JBUI.Borders.empty(4) }
         collectionButton.addActionListener { onCollectionRequested() }
+        newCollectionButton.apply {
+            isVisible = false
+            font = dashboardFont(11f)
+            border = JBUI.Borders.empty(3, 6)
+            toolTipText = CodeXPBundle.message("collection.new.tooltip")
+            getInputMap(WHEN_FOCUSED).put(javax.swing.KeyStroke.getKeyStroke("pressed ENTER"), "pressed")
+            getInputMap(WHEN_FOCUSED).put(javax.swing.KeyStroke.getKeyStroke("released ENTER"), "released")
+            addActionListener { onNewCollectionRequested() }
+        }
         choiceBalance.isVisible = false
         equippedTitle.horizontalAlignment = JLabel.CENTER
         equippedTitle.isVisible = false
-        listOf(settingsButton, guideButton, collectionButton, choiceBalance, nickname, equippedTitle, crest, xpText, xpBar, remaining, xpMarker).forEach(profile::add)
+        listOf(settingsButton, guideButton, collectionButton, newCollectionButton, choiceBalance, nickname, equippedTitle, crest, xpText, xpBar, remaining, xpMarker).forEach(profile::add)
         val summary =
             DashboardColumn().apply {
                 layout = BorderLayout()
@@ -316,6 +338,12 @@ internal class CodeXPDashboardPanel(
     fun applyCollection(snapshot: CollectionDisplaySnapshot) {
         if (disposed) return
         collectionButton.isVisible = snapshot.entries.isNotEmpty()
+        val unseen = snapshot.unseenCount
+        newCollectionButton.isVisible = unseen > 0
+        if (unseen > 0) {
+            newCollectionButton.text = CodeXPBundle.message("collection.new.count", if (unseen > 99) "99+" else number(unseen.toLong()))
+            newCollectionButton.accessibleContext.accessibleName = CodeXPBundle.message("collection.new.accessible", unseen)
+        }
         choiceBalance.isVisible = snapshot.entries.isNotEmpty()
         equippedTitle.text = snapshot.equippedTitle.orEmpty()
         equippedTitle.isVisible = snapshot.equippedTitle != null

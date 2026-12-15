@@ -6,6 +6,7 @@ import com.github.ilovegamecoding.intellijcodexp.listeners.CodeXPEffectListener
 import com.github.ilovegamecoding.intellijcodexp.listeners.CodeXPListener
 import com.github.ilovegamecoding.intellijcodexp.listeners.IdeXpOrigin
 import com.github.ilovegamecoding.intellijcodexp.models.CodeXPState
+import com.github.ilovegamecoding.intellijcodexp.presentation.collection.forVisibleCelebrations
 import com.github.ilovegamecoding.intellijcodexp.presentation.notification.CodeXPNotificationNotifier
 import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.actionSystem.DataContext
@@ -25,16 +26,29 @@ internal class CodeXPProgressCoordinator(
         result: CodeXPProgressResult,
         dataContext: DataContext?,
     ) {
-        val notificationType = CodeXPNotificationType.fromStoredValue(state.codeXPConfiguration.notificationType)
+        val config = state.codeXPConfiguration
+        val notificationType = CodeXPNotificationType.fromStoredValue(config.notificationType)
+        val isIntellij = notificationType == CodeXPNotificationType.INTELLIJ
+        val lastShownLevel = if (isIntellij && config.showLevelUpNotification) result.xpChanges.indexOfLast { it.isLevelUp } else -1
+        val showChallenge = config.showCompleteChallengeNotification && result.completedChallenge != null
+        val unlocks = if (isIntellij) result.collectionUnlocks.forVisibleCelebrations(lastShownLevel >= 0, showChallenge) else emptyList()
+        val project =
+            if (isIntellij && (lastShownLevel >= 0 || showChallenge || (config.showLevelUpNotification && result.choiceAward != null))) {
+                dataContext?.let { IdeXpOrigin.KEY.getData(it)?.project ?: CommonDataKeys.PROJECT.getData(it) }
+            } else {
+                null
+            }
 
-        result.xpChanges.forEach { change ->
-            if (change.isLevelUp && state.codeXPConfiguration.showLevelUpNotification) {
+        result.xpChanges.forEachIndexed { index, change ->
+            if (change.isLevelUp && config.showLevelUpNotification) {
                 when (notificationType) {
                     CodeXPNotificationType.INTELLIJ -> {
                         CodeXPNotificationNotifier.notifyLevelUp(
                             state.nickname,
                             change.currentLevelInfo.level,
                             change.currentLevelInfo.totalXPForNextLevel,
+                            project,
+                            if (index == lastShownLevel) unlocks else emptyList(),
                         )
                     }
 
@@ -51,7 +65,7 @@ internal class CodeXPProgressCoordinator(
             if (state.codeXPConfiguration.showCompleteChallengeNotification) {
                 when (notificationType) {
                     CodeXPNotificationType.INTELLIJ -> {
-                        CodeXPNotificationNotifier.notifyChallengeComplete(challenge)
+                        CodeXPNotificationNotifier.notifyChallengeComplete(challenge, project, if (lastShownLevel < 0) unlocks else emptyList())
                     }
 
                     CodeXPNotificationType.CODEXP -> {
@@ -69,7 +83,6 @@ internal class CodeXPProgressCoordinator(
 
         if (notificationType == CodeXPNotificationType.INTELLIJ && state.codeXPConfiguration.showLevelUpNotification) {
             result.choiceAward?.let { award ->
-                val project = dataContext?.let { IdeXpOrigin.KEY.getData(it)?.project ?: CommonDataKeys.PROJECT.getData(it) }
                 CodeXPNotificationNotifier.notifyChoiceCredits(award.count, project)
             }
         }
