@@ -1,5 +1,6 @@
 package com.github.ilovegamecoding.intellijcodexp
 
+import com.github.ilovegamecoding.intellijcodexp.domain.collection.CodeXPCollectionCatalog
 import com.github.ilovegamecoding.intellijcodexp.enums.EffectStyle
 import com.github.ilovegamecoding.intellijcodexp.enums.PositionToDisplayGainedXP
 import com.github.ilovegamecoding.intellijcodexp.presentation.overlay.AchievementEffect
@@ -188,6 +189,43 @@ class AchievementReadabilityTest {
             val image = achievementImage(effect, 1500)
             assertTrue(maxAlpha(image) > 0)
             assertEquals(0, maxAlpha(image.getSubimage(0, footerY, image.width, image.height - footerY)))
+        }
+    }
+
+    @Test
+    fun `unlock caption fits a narrow light or dark HiDPI achievement surface`() {
+        val bloom = CodeXPCollectionCatalog.content.find("crest.petals.challenge")!!
+        for (style in EffectStyle.entries) {
+            for (reduced in listOf(false, true)) {
+                val base = AchievementEffect(null, LevelEffect(74, 75), EffectOptions(style, reduced))
+                val caption = base.copy(unlocks = listOf(bloom))
+                for (dark in listOf(false, true)) {
+                    for (dpi in listOf(1, 2)) {
+                        fun render(effect: AchievementEffect): BufferedImage {
+                            val image = BufferedImage(230 * dpi, 180 * dpi, BufferedImage.TYPE_INT_ARGB)
+                            val g = image.createGraphics()
+                            try {
+                                g.scale(dpi.toDouble(), dpi.toDouble())
+                                AchievementPainter.paint(g, 230, 180, AchievementFrame(effect, 1900), dark)
+                            } finally {
+                                g.dispose()
+                            }
+                            return image
+                        }
+                        val before = render(base)
+                        val after = render(caption)
+                        val changed = BufferedImage(after.width, after.height, BufferedImage.TYPE_INT_ARGB)
+                        for (y in 0 until after.height) {
+                            for (x in 0 until after.width) {
+                                if (after.getRGB(x, y) != before.getRGB(x, y)) changed.setRGB(x, y, Color.WHITE.rgb)
+                            }
+                        }
+                        val bounds = pixelBounds(changed)!!
+                        assertTrue("Caption must use a single visible row: $bounds", bounds.width > 70 * dpi && bounds.height < 24 * dpi)
+                        assertTrue("Caption must fit the lower half: $bounds", Rectangle(0, after.height / 2, after.width, after.height / 2 - dpi).contains(bounds))
+                    }
+                }
+            }
         }
     }
 

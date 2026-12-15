@@ -103,6 +103,15 @@ internal class CodeXPCollectionPanel(
     val balance = DashboardChoiceBalance()
     private val feedback = wrappedText(12f, DashboardPalette.foreground)
     private val notice = wrappedText(11f, DashboardPalette.muted)
+    private val noticeScroll =
+        JBScrollPane(notice).apply {
+            border = JBUI.Borders.empty()
+            isOpaque = false
+            viewport.isOpaque = false
+            horizontalScrollBarPolicy = JBScrollPane.HORIZONTAL_SCROLLBAR_NEVER
+            verticalScrollBar.unitIncrement = JBUI.scale(14)
+        }
+    val markAll: JButton = CodeXPButton(CodeXPButtonStyle.SECONDARY, controlsReducedMotion, CodeXPBundle.message("collection.mark.all"))
     private val acknowledgeMigration = CodeXPButton(CodeXPButtonStyle.SECONDARY, controlsReducedMotion, CodeXPBundle.message("collection.migration.acknowledge"))
     private val renderer = CollectionCardRenderer { item -> motion.frame(item.id, item.owned) }
     val scroll = JBScrollPane(grid)
@@ -175,6 +184,7 @@ internal class CodeXPCollectionPanel(
                     grid.ensureIndexIsVisible(grid.selectedIndex)
                     revealSelection = false
                 }
+                pendingOpenedId?.let { id -> SwingUtilities.invokeLater { acknowledgeOpenedItem(id) } }
             }
         }
     private val header =
@@ -202,6 +212,7 @@ internal class CodeXPCollectionPanel(
     private var latest: CollectionDisplaySnapshot? = null
     private var visibleEntries = emptyList<CollectionEntry>()
     private var selectedId: String? = null
+    private var pendingOpenedId: String? = null
     private var revealSelection = false
     private var kind = CollectionKind.CREST
     private var updating = false
@@ -364,8 +375,14 @@ internal class CodeXPCollectionPanel(
             report(result)
         }
         footer.add(feedback)
-        footer.add(notice)
+        footer.add(noticeScroll)
+        footer.add(markAll)
         footer.add(acknowledgeMigration)
+        markAll.isVisible = false
+        markAll.toolTipText = CodeXPBundle.message("collection.mark.all.tooltip")
+        markAll.getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke("pressed ENTER"), "pressed")
+        markAll.getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke("released ENTER"), "released")
+        markAll.addActionListener { markAllAsSeen() }
         acknowledgeMigration.addActionListener {
             val result = service.acknowledgeCollectionMigration()
             apply(service.collectionSnapshot())
@@ -396,6 +413,7 @@ internal class CodeXPCollectionPanel(
         latest = snapshot
         if (reset) {
             selectedId = null
+            pendingOpenedId = null
             updating = true
             grid.clearSelection()
             updating = false
@@ -409,8 +427,16 @@ internal class CodeXPCollectionPanel(
             tab.accessibleContext.accessibleName = CodeXPBundle.message("collection.tab.count.accessible", label, owned, items.size)
         }
         balance.update(snapshot.credits, snapshot.choiceCreditHelp)
-        notice.text = listOfNotNull(snapshot.storageProblem, snapshot.migrationNotice).joinToString("\n")
-        notice.isVisible = notice.text.isNotEmpty()
+        val nextNotice = listOfNotNull(snapshot.storageProblem, snapshot.migrationNotice).joinToString("\n")
+        if (notice.text != nextNotice) {
+            notice.text = nextNotice
+            notice.caretPosition = 0
+        }
+        noticeScroll.isVisible = nextNotice.isNotEmpty()
+        markAll.isVisible = !snapshot.readOnly && snapshot.unseenCount >= 2
+        if (markAll.isVisible) {
+            markAll.accessibleContext.accessibleName = CodeXPBundle.message("collection.mark.all.accessible", snapshot.unseenCount)
+        }
         acknowledgeMigration.isVisible = snapshot.migrationNotice != null
         motion.configure(snapshot.reducedMotion)
         refreshList()
@@ -424,8 +450,45 @@ internal class CodeXPCollectionPanel(
         titleTab.isSelected = value == CollectionKind.TITLE
         grid.accessibleContext.accessibleName = if (value == CollectionKind.CREST) CodeXPBundle.message("collection.grid.crests") else CodeXPBundle.message("collection.grid.titles")
         selectedId = null
+        pendingOpenedId = null
         feedback.text = ""
         refreshList()
+    }
+
+    /** A targeted open bypasses old searches/filters, not the viewing or equipment rules. */
+    internal fun openItem(item: CollectionEntry) {
+        if (disposed || !item.owned || latest?.entries?.any { it.id == item.id && it.owned } != true) return
+        setKind(item.kind)
+        updating = true
+        try {
+            search.text = ""
+            filter.selectedItem = CollectionFilter.ALL
+            selectedId = item.id
+            pendingOpenedId = item.id
+            detailScroll.verticalScrollBar.value = 0
+            revealSelection = true
+        } finally {
+            updating = false
+        }
+        refreshList()
+        // Refresh can reuse an unchanged grid model when only the selection changed.
+        updating = true
+        try {
+            grid.selectedIndex = visibleEntries.indexOfFirst { it.id == item.id }
+        } finally {
+            updating = false
+        }
+        body.revalidate()
+        grid.requestFocusInWindow()
+    }
+
+    private fun acknowledgeOpenedItem(id: String) {
+        if (disposed || pendingOpenedId != id || selectedId != id ||
+            !detailName.isShowing || detailName.visibleRect.isEmpty
+        ) {
+            return
+        }
+        viewSelected()
     }
 
     private fun refreshList() {
@@ -468,6 +531,7 @@ internal class CodeXPCollectionPanel(
 
     /** Only explicit pointer/keyboard viewing acknowledges NEW; render and refresh never do. */
     internal fun viewSelected() {
+        pendingOpenedId = null
         feedback.text = ""
         footer.revalidate()
         revealSelection = grid.selectedIndex >= 0
@@ -521,6 +585,23 @@ internal class CodeXPCollectionPanel(
             }
         footer.revalidate()
         revalidate()
+    }
+
+    private fun markAllAsSeen() {
+        val rendered = latest ?: return
+        if (disposed || !markAll.isVisible) return
+        val renderedUnseen = rendered.entries.filter { it.unseen }.mapTo(mutableSetOf()) { it.id }
+        val result = service.acknowledgeAllCollection(rendered.session, renderedUnseen)
+        apply(service.collectionSnapshot())
+        if (result.outcome == CollectionOutcome.APPLIED || result.outcome == CollectionOutcome.UNCHANGED) {
+            if (pendingOpenedId in renderedUnseen) pendingOpenedId = null
+            feedback.text = CodeXPBundle.message("collection.mark.all.done")
+            if (!markAll.isVisible) grid.requestFocusInWindow()
+            footer.revalidate()
+            revalidate()
+        } else {
+            report(result)
+        }
     }
 
     private fun headerHeight(width: Int): Int = JBUI.scale(100) + tabAreaHeight(width) + balanceOverflow(width)
@@ -608,20 +689,43 @@ internal class CodeXPCollectionPanel(
         width: Int,
         place: Boolean = false,
     ): Int {
-        if (feedback.text.isEmpty() && notice.text.isEmpty()) return 0
+        if (feedback.text.isEmpty() && notice.text.isEmpty() && !markAll.isVisible && !acknowledgeMigration.isVisible) return 0
         val pad = JBUI.scale(12)
         val w = (width - 2 * pad).coerceAtLeast(1)
+        val buttonHeight = JBUI.scale(38)
+        val gap = JBUI.scale(4)
+        val migrationWidth = if (acknowledgeMigration.isVisible) minOf(w, acknowledgeMigration.preferredSize.width) else 0
+        val markWidth = if (markAll.isVisible) minOf(w, markAll.preferredSize.width) else 0
+        val stackButtons = migrationWidth > 0 && markWidth > 0 && migrationWidth + markWidth + gap > w
+        val buttonsHeight =
+            if (stackButtons) {
+                buttonHeight * 2 + gap
+            } else if (migrationWidth + markWidth > 0) {
+                buttonHeight
+            } else {
+                0
+            }
         var y = JBUI.scale(6)
-        for (text in listOf(feedback, notice)) {
-            val h = if (text.text.isEmpty()) 0 else textHeight(text, w)
-            if (place) text.setBounds(pad, y, w, h)
-            if (h > 0) y += h + JBUI.scale(4)
+        val feedbackHeight = if (feedback.text.isEmpty()) 0 else textHeight(feedback, w)
+        if (place) feedback.setBounds(pad, y, w, feedbackHeight)
+        if (feedbackHeight > 0) y += feedbackHeight + gap
+        if (noticeScroll.isVisible) {
+            val fullHeight = textHeight(notice, w)
+            val available = height - headerHeight(width) - JBUI.scale(48 + 6) - y - gap - buttonsHeight
+            val noticeHeight = if (height > 0) minOf(fullHeight, available.coerceAtLeast(notice.getFontMetrics(notice.font).height)) else fullHeight
+            if (place) {
+                noticeScroll.setBounds(pad, y, w, noticeHeight)
+                noticeScroll.isFocusable = noticeHeight < fullHeight
+            }
+            y += noticeHeight + gap
         }
-        if (acknowledgeMigration.isVisible) {
-            if (place) acknowledgeMigration.setBounds(pad, y, minOf(w, acknowledgeMigration.preferredSize.width), JBUI.scale(38))
-            y += JBUI.scale(38)
+        if (migrationWidth > 0) {
+            if (place) acknowledgeMigration.setBounds(pad, y, migrationWidth, buttonHeight)
         }
-        return y + JBUI.scale(6)
+        if (markWidth > 0) {
+            if (place) markAll.setBounds(pad + w - markWidth, y + if (stackButtons) buttonHeight + gap else 0, markWidth, buttonHeight)
+        }
+        return y + buttonsHeight + JBUI.scale(6)
     }
 
     private fun sizeCells() {

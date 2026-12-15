@@ -9,7 +9,11 @@ import com.github.ilovegamecoding.intellijcodexp.presentation.collection.Collect
 import com.github.ilovegamecoding.intellijcodexp.presentation.collection.CollectionMotionFrame
 import com.github.ilovegamecoding.intellijcodexp.presentation.collection.MiniCrestSurface
 import com.github.ilovegamecoding.intellijcodexp.presentation.dashboard.DashboardCrest
+import com.github.ilovegamecoding.intellijcodexp.presentation.overlay.AchievementEffect
+import com.github.ilovegamecoding.intellijcodexp.presentation.overlay.AchievementFrame
+import com.github.ilovegamecoding.intellijcodexp.presentation.overlay.AchievementPainter
 import com.github.ilovegamecoding.intellijcodexp.presentation.overlay.EffectOptions
+import com.github.ilovegamecoding.intellijcodexp.presentation.overlay.LevelEffect
 import com.github.ilovegamecoding.intellijcodexp.presentation.overlay.XP_EMISSION_DELAY_MS
 import com.github.ilovegamecoding.intellijcodexp.presentation.overlay.XP_FLIGHT_MS
 import com.github.ilovegamecoding.intellijcodexp.presentation.overlay.XP_IMPACT_MS
@@ -200,6 +204,27 @@ class MiniCrestArtworkTest : BasePlatformTestCase() {
         } finally {
             renderer.dispose()
             JBColor.setDark(oldDark)
+        }
+    }
+
+    fun testLevelTenUnlockPreview() {
+        val wings = requireNotNull(CodeXPCollectionCatalog.content.find("crest.wings.level"))
+        val effect = AchievementEffect(null, LevelEffect(9, 10), EffectOptions(EffectStyle.CELEBRATORY, false), unlocks = listOf(wings))
+        assertNotNull(effect.unlockLine)
+        if (System.getenv("CODEXP_COLLECTION_PREVIEWS") != "1") return
+        val dir = File("build/reports/achievement-effects").apply { mkdirs() }
+        writeGif(File(dir, "level-unlock.gif"), (effect.duration / 50).toInt(), 5) { index ->
+            val image = BufferedImage(520, 390, BufferedImage.TYPE_INT_RGB)
+            val g = image.createGraphics()
+            try {
+                g.color = Color(31, 32, 36)
+                g.fillRect(0, 0, image.width, image.height)
+                AchievementPainter.paint(g, image.width, image.height, AchievementFrame(effect, index * 50L), true)
+                if (index == 45) ImageIO.write(image, "png", File(dir, "level-unlock.png"))
+            } finally {
+                g.dispose()
+            }
+            image
         }
     }
 

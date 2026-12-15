@@ -1,10 +1,12 @@
 package com.github.ilovegamecoding.intellijcodexp.services
 
 import com.github.ilovegamecoding.intellijcodexp.domain.CodeXPProgressEngine
+import com.github.ilovegamecoding.intellijcodexp.domain.collection.CodeXPCollectionCatalog
 import com.github.ilovegamecoding.intellijcodexp.domain.collection.CollectionKind
 import com.github.ilovegamecoding.intellijcodexp.domain.collection.CollectionOutcome
 import com.github.ilovegamecoding.intellijcodexp.domain.collection.CollectionResult
 import com.github.ilovegamecoding.intellijcodexp.domain.collection.CollectionSession
+import com.github.ilovegamecoding.intellijcodexp.domain.committedUnlocks
 import com.github.ilovegamecoding.intellijcodexp.enums.EffectStyle
 import com.github.ilovegamecoding.intellijcodexp.enums.Event
 import com.github.ilovegamecoding.intellijcodexp.listeners.CodeXPEffectListener
@@ -98,10 +100,14 @@ class CodeXPService internal constructor(
         dataContext: DataContext?,
     ) {
         val result = progressEngine.recordEvent(codeXPState, event)
-        collections.reconcile()
+        val acquired = collections.reconcileEvent()
         progressCoordinator.handleProgressResult(
             state = codeXPState,
-            result = result.copy(choiceAward = collections.takeChoiceAward()),
+            result =
+                result.copy(
+                    choiceAward = collections.takeChoiceAward(),
+                    collectionUnlocks = result.committedUnlocks(acquired, CodeXPCollectionCatalog.content),
+                ),
             dataContext = dataContext,
         )
     }
@@ -171,6 +177,12 @@ class CodeXPService internal constructor(
         session: CollectionSession,
         id: String,
     ): CollectionResult = publishCollection(collections.acknowledge(session, id))
+
+    @Synchronized
+    internal fun acknowledgeAllCollection(
+        session: CollectionSession,
+        visibleIds: Set<String>,
+    ): CollectionResult = publishCollection(collections.acknowledgeAll(session, visibleIds))
 
     @Synchronized
     fun chooseCollection(

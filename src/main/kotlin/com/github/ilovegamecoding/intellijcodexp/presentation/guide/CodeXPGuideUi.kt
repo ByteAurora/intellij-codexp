@@ -10,7 +10,6 @@ import com.intellij.notification.NotificationType
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.options.ShowSettingsUtil
 import com.intellij.openapi.project.Project
-import com.intellij.openapi.wm.ToolWindowManager
 
 internal object CodeXPGuideUi {
     fun service(): CodeXPGuideService {
@@ -47,15 +46,6 @@ internal object CodeXPGuideUi {
             ShowSettingsUtil.getInstance().showSettingsDialog(project, "CodeXP")
             return
         }
-        val window = ToolWindowManager.getInstance(project).getToolWindow("CodeXP Dashboard") ?: return
-        window.activate({
-            if (!project.isDisposed) {
-                (
-                    window.contentManager.contents
-                        .firstOrNull()
-                        ?.component as? CodeXPDashboardRoot
-                )?.showDestination(destination)
-            }
-        })
+        CodeXPDashboardRoot.activate(project) { it.showDestination(destination) }
     }
 }

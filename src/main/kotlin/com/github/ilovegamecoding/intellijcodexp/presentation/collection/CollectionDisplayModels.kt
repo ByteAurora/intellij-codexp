@@ -50,6 +50,8 @@ data class CollectionDisplaySnapshot(
     val choiceIntervalXP: Long,
     val migrationNotice: String?,
     val storageProblem: String?,
+    val unseenCount: Int,
+    val readOnly: Boolean,
 ) {
     val choiceCreditHelp: String get() =
         if (displayedLevel < CodeXPGrowthPolicy.MAX_LEVEL) {
