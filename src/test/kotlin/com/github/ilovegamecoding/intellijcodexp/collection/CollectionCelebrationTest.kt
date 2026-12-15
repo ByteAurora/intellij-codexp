@@ -13,6 +13,7 @@ import com.github.ilovegamecoding.intellijcodexp.listeners.CodeXPEffectListener
 import com.github.ilovegamecoding.intellijcodexp.models.CodeXPCollectionRecord
 import com.github.ilovegamecoding.intellijcodexp.models.CodeXPConfiguration
 import com.github.ilovegamecoding.intellijcodexp.models.CodeXPState
+import com.github.ilovegamecoding.intellijcodexp.presentation.overlay.AchievementEffect
 import com.github.ilovegamecoding.intellijcodexp.services.CodeXPCollectionCoordinator
 import com.github.ilovegamecoding.intellijcodexp.services.CodeXPCollectionPersistence
 import com.github.ilovegamecoding.intellijcodexp.services.CodeXPService
@@ -209,6 +210,183 @@ class CollectionCelebrationTest : BasePlatformTestCase() {
             service.state.xp += service.collectionSnapshot().choiceIntervalXP
             service.eventOccurred(Event.TYPING, origin)
             assertEquals(1, received.size)
+        } finally {
+            received.forEach { it.expire() }
+            Disposer.dispose(service)
+        }
+    }
+
+    fun testLevelUnlocksAreCommittedOnceAndDoNotEquipAnything() {
+        val storage = FailingStorage()
+        val service = CodeXPService(storage)
+        val progress = mutableListOf<CodeXPProgressResult>()
+        ApplicationManager.getApplication().messageBus.connect(testRootDisposable).subscribe(
+            CodeXPEffectListener.EFFECTS,
+            CodeXPEffectListener { result, _ -> progress.add(result) },
+        )
+        try {
+            service.loadState(CodeXPState())
+            val seal = service.collectionSnapshot().entries.first { it.unseen }
+            assertEquals("crest.seal.level", seal.id)
+            service.acknowledgeCollection(service.collectionSnapshot().session, seal.id)
+            service.state.xp = CodeXPGrowthPolicy.xpAtLevel(5) - 1
+            service.eventOccurred(Event.TYPING, null)
+            val title =
+                progress
+                    .last()
+                    .collectionUnlocks
+                    .single()
+                    .definition
+            assertEquals("title.recorder", title.id)
+            assertEquals(CodeXPBundle.message("collection.unlock.title", title.displayName), AchievementEffect.from(progress.last(), CodeXPConfiguration())?.unlockLine)
+            assertEquals(
+                listOf(title.id),
+                service
+                    .collectionSnapshot()
+                    .entries
+                    .filter { it.unseen }
+                    .map { it.id },
+            )
+            service.acknowledgeCollection(service.collectionSnapshot().session, title.id)
+            service.state.xp = CodeXPGrowthPolicy.xpAtLevel(10) - 1
+            service.eventOccurred(Event.TYPING, null)
+            assertEquals(
+                "crest.wings.level",
+                progress
+                    .last()
+                    .collectionUnlocks
+                    .single()
+                    .definition.id,
+            )
+            assertEquals(
+                listOf("crest.wings.level"),
+                service
+                    .collectionSnapshot()
+                    .entries
+                    .filter { it.unseen }
+                    .map { it.id },
+            )
+            assertNull(service.collectionSnapshot().equippedCrest)
+            assertNull(service.collectionSnapshot().equippedTitle)
+            service.eventOccurred(Event.TYPING, null)
+            assertTrue(progress.last().collectionUnlocks.isEmpty())
+            service.loadState(service.state)
+            assertEquals(
+                "crest.wings.level",
+                service
+                    .collectionSnapshot()
+                    .entries
+                    .single { it.unseen }
+                    .id,
+            )
+            assertTrue(service.resetAllExceptNickname())
+            service.eventOccurred(Event.TYPING, null)
+            assertTrue(progress.last().collectionUnlocks.isEmpty())
+        } finally {
+            Disposer.dispose(service)
+        }
+    }
+
+    fun testFailedUnlockSaveDoesNotCelebrateNowOrOnAnUnrelatedRetry() {
+        val storage = FailingStorage()
+        val service = CodeXPService(storage)
+        val progress = mutableListOf<CodeXPProgressResult>()
+        ApplicationManager.getApplication().messageBus.connect(testRootDisposable).subscribe(
+            CodeXPEffectListener.EFFECTS,
+            CodeXPEffectListener { result, _ -> progress.add(result) },
+        )
+        try {
+            service.loadState(CodeXPState())
+            service.state.xp = CodeXPGrowthPolicy.xpAtLevel(5) - 1
+            storage.fail = true
+            service.eventOccurred(Event.TYPING, null)
+            assertTrue(progress.last().collectionUnlocks.isEmpty())
+            assertFalse(
+                service
+                    .collectionSnapshot()
+                    .entries
+                    .single { it.id == "title.recorder" }
+                    .owned,
+            )
+            storage.fail = false
+            service.eventOccurred(Event.TYPING, null)
+            assertTrue(progress.last().collectionUnlocks.isEmpty())
+            assertTrue(
+                service
+                    .collectionSnapshot()
+                    .entries
+                    .single { it.id == "title.recorder" }
+                    .unseen,
+            )
+        } finally {
+            Disposer.dispose(service)
+        }
+    }
+
+    fun testSimultaneousUnlockCaptionsFollowSettingsWithoutExtraNativeNotifications() {
+        val service = CodeXPService(MemoryCollectionPersistence())
+        val received = mutableListOf<Notification>()
+        val progress = mutableListOf<CodeXPProgressResult>()
+        project.messageBus.connect(testRootDisposable).subscribe(
+            Notifications.TOPIC,
+            object : Notifications {
+                override fun notify(notification: Notification) {
+                    if (notification.groupId == "CodeXP") received.add(notification)
+                }
+            },
+        )
+        ApplicationManager.getApplication().messageBus.connect(testRootDisposable).subscribe(
+            CodeXPEffectListener.EFFECTS,
+            CodeXPEffectListener { result, _ -> progress.add(result) },
+        )
+        try {
+            val config = CodeXPConfiguration(notificationType = CodeXPNotificationType.INTELLIJ.storedValue, showGainedXP = false)
+            service.loadState(CodeXPState(codeXPConfiguration = config))
+            service.state.xp = CodeXPGrowthPolicy.xpAtLevel(10) - 1
+            service.state.challenges
+                .getValue(Event.TYPING)
+                .apply { this.progress = goal - 1 }
+            service.eventOccurred(Event.TYPING, SimpleDataContext.getProjectContext(project))
+            val result = progress.single()
+            assertEquals(listOf("crest.wings.level", "title.curious"), result.collectionUnlocks.map { it.definition.id })
+            assertEquals(2, received.size)
+            val level = received.single { it.title == CodeXPBundle.message("notification.level.up.title") }
+            assertTrue(level.content.endsWith(CodeXPBundle.message("collection.unlock.notification.multiple", 2)))
+            assertEquals(
+                CodeXPBundle.message("collection.unlock.open"),
+                level.actions
+                    .single()
+                    .templatePresentation.text,
+            )
+            assertTrue(received.single { it !== level }.actions.isEmpty())
+            assertEquals(
+                listOf("crest.seal.level", "crest.wings.level", "title.recorder", "title.curious"),
+                service
+                    .collectionSnapshot()
+                    .entries
+                    .filter { it.unseen }
+                    .map { it.id },
+            )
+            val overlay = config.copy(notificationType = CodeXPNotificationType.CODEXP.storedValue, reducedMotion = true)
+            val both = AchievementEffect.from(result, overlay)!!
+            assertEquals(CodeXPBundle.message("collection.unlock.multiple", 2), both.unlockLine)
+            assertEquals(both.copy(unlocks = emptyList()).duration, both.duration)
+            val challengeOnly = AchievementEffect.from(result, overlay.copy(showLevelUpNotification = false))!!
+            assertNull(challengeOnly.level)
+            assertEquals(
+                "title.curious",
+                challengeOnly.unlocks
+                    .single()
+                    .definition.id,
+            )
+            val levelOnly = AchievementEffect.from(result, overlay.copy(showCompleteChallengeNotification = false))!!
+            assertNull(levelOnly.challenge)
+            assertEquals(
+                "crest.wings.level",
+                levelOnly.unlocks
+                    .single()
+                    .definition.id,
+            )
         } finally {
             received.forEach { it.expire() }
             Disposer.dispose(service)

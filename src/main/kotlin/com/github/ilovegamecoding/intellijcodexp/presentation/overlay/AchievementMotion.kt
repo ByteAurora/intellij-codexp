@@ -2,10 +2,13 @@ package com.github.ilovegamecoding.intellijcodexp.presentation.overlay
 
 import com.github.ilovegamecoding.intellijcodexp.domain.CodeXPProgressResult
 import com.github.ilovegamecoding.intellijcodexp.domain.collection.ChoiceAward
+import com.github.ilovegamecoding.intellijcodexp.domain.collection.CollectionContentItem
 import com.github.ilovegamecoding.intellijcodexp.domain.collection.CrestDesign
 import com.github.ilovegamecoding.intellijcodexp.enums.CodeXPNotificationType
 import com.github.ilovegamecoding.intellijcodexp.enums.EffectStyle
 import com.github.ilovegamecoding.intellijcodexp.models.CodeXPConfiguration
+import com.github.ilovegamecoding.intellijcodexp.presentation.collection.forVisibleCelebrations
+import com.github.ilovegamecoding.intellijcodexp.presentation.collection.unlockCaption
 import kotlin.math.exp
 
 /** Immutable presentation snapshots. These never award XP or mutate progress. */
@@ -73,7 +76,9 @@ internal data class AchievementEffect(
     val choice: ChoiceAward? = null,
     val choiceCount: Long = choice?.count ?: 0,
     val equippedEventId: String? = null,
+    val unlocks: List<CollectionContentItem> = emptyList(),
 ) {
+    val unlockLine: String? = unlocks.unlockCaption()
     val choiceDuration: Long get() = options.timing.choice
     val equipDuration: Long get() = options.timing.equip
     val choiceAt: Long
@@ -112,7 +117,9 @@ internal data class AchievementEffect(
                     null
                 }
             val choice = result.choiceAward?.takeIf { config.showLevelUpNotification }
-            return if (challenge == null && level == null && choice == null) null else AchievementEffect(challenge, level, EffectOptions.from(config), choice = choice)
+            if (challenge == null && level == null && choice == null) return null
+            val unlocks = result.collectionUnlocks.forVisibleCelebrations(level != null, challenge != null)
+            return AchievementEffect(challenge, level, EffectOptions.from(config), choice = choice, unlocks = unlocks)
         }
     }
 }
@@ -205,7 +212,16 @@ internal class AchievementTimeline {
         val equipped = effect.equippedEventId?.takeIf { seenEquips.add(it) }
         if (seenEquips.size > 128) seenEquips.remove(seenEquips.first())
         if (challenge == null && level == null && choice == null && equipped == null) return
-        val next = effect.copy(challenge = challenge, level = level, choice = choice, choiceCount = choice?.count ?: 0, equippedEventId = equipped)
+        val keepUnlocks = if (effect.level != null) level != null else challenge != null
+        val next =
+            effect.copy(
+                challenge = challenge,
+                level = level,
+                choice = choice,
+                choiceCount = choice?.count ?: 0,
+                equippedEventId = equipped,
+                unlocks = if (keepUnlocks) effect.unlocks else emptyList(),
+            )
         if (current == null) {
             current = next
             startedAt = now
@@ -273,7 +289,16 @@ internal class AchievementTimeline {
                 first.choice.generation != second.choice.generation -> second.choice
                 else -> first.choice.copy(first = minOf(first.choice.first, second.choice.first), last = maxOf(first.choice.last, second.choice.last))
             }
-        return first.copy(challenge = challenge, level = level, crest = second.crest ?: first.crest, choice = choice, choiceCount = first.choiceCount + second.choiceCount, equippedEventId = second.equippedEventId ?: first.equippedEventId)
+        val unlocks = (first.unlocks + second.unlocks).distinctBy { it.definition.id }
+        return first.copy(
+            challenge = challenge,
+            level = level,
+            crest = second.crest ?: first.crest,
+            choice = choice,
+            choiceCount = first.choiceCount + second.choiceCount,
+            equippedEventId = second.equippedEventId ?: first.equippedEventId,
+            unlocks = unlocks,
+        )
     }
 }
 

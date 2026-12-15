@@ -44,6 +44,16 @@ class CodeXPCollectionCoordinator(
     private var celebrationsArmed = false
     private var pendingChoiceAward: ChoiceAward? = null
 
+    private class Reconciliation(
+        val saved: Boolean,
+        val acquiredIds: Set<String> = emptySet(),
+    ) {
+        companion object {
+            val FAILED = Reconciliation(false)
+            val UNCHANGED = Reconciliation(true)
+        }
+    }
+
     fun load(incoming: CodeXPState): CodeXPState = load(incoming, true, incoming.legacyLineage())
 
     @Synchronized
@@ -139,24 +149,30 @@ class CodeXPCollectionCoordinator(
     }
 
     @Synchronized
-    fun reconcile(): Boolean {
+    fun reconcile(): Boolean = reconcileCollection().saved
+
+    @Synchronized
+    internal fun reconcileEvent(): Set<String> = reconcileCollection().acquiredIds
+
+    private fun reconcileCollection(): Reconciliation {
         dirty = true
-        if (readOnly) return false
+        if (readOnly) return Reconciliation.FAILED
         val before = store.snapshot()
-        val migration = record.migration ?: return false
+        val migration = record.migration ?: return Reconciliation.FAILED
         val initial = record.checkpoint.collectionGeneration.isEmpty()
         val acquired = engine.unlock(store.session(), facts()).acquiredIds
         val transitionGift = record.resetCount == 0L && migration.baselineXP > 0
         if (transitionGift) engine.recordChoiceEntitlement(store.session(), "migration.gift.v1", CodeXPGrowthPolicy.MIGRATION_GIFT)
         val total = migration.choiceAnchorCredits + choiceProgress(migration).additionalCredits
         engine.recordChoiceEntitlement(store.session(), "postcap.intervals.v1", total)
-        if (before == store.snapshot() && !initial && !policyNeedsCommit) return true
+        if (before == store.snapshot() && !initial && !policyNeedsCommit) return Reconciliation.UNCHANGED
         val candidate = record.detachedCopy()
         if (initial && transitionGift) {
             candidate.migration!!.noticePending = true
             candidate.migration!!.retroactiveItems = acquired.size
         }
-        return commit(candidate, before)
+        if (!commit(candidate, before)) return Reconciliation.FAILED
+        return if (acquired.isEmpty()) Reconciliation.UNCHANGED else Reconciliation(true, acquired)
     }
 
     @Synchronized
@@ -176,10 +192,13 @@ class CodeXPCollectionCoordinator(
         val level = profile.levelInfo().level
         val previous = record.migration?.previousLevel ?: 1
         val highestOrdinal = completedOrdinals().values.maxOrNull() ?: 0
+        var unseenCount = 0
         val entries =
             content.items.map { item ->
                 val definition = item.definition
                 val owned = definition.id in state.ownedIds
+                val unseen = owned && definition.id in state.unseenIds
+                if (unseen) unseenCount++
                 val current = if (item.route == CollectionRoute.CHALLENGE) highestOrdinal else level.toLong()
                 val condition =
                     when (item.route) {
@@ -209,7 +228,7 @@ class CodeXPCollectionCoordinator(
                     progress,
                     (current.toDouble() / item.target).coerceIn(0.0, 1.0),
                     owned,
-                    owned && definition.id in state.unseenIds,
+                    unseen,
                     owned && state.equippedIds[definition.kind.storageKey] == definition.id,
                     item.route == CollectionRoute.CHOICE,
                     !readOnly && !owned && item.route == CollectionRoute.CHOICE && current >= item.target && state.choiceCredits >= CodeXPGrowthPolicy.CHOICE_COST,
@@ -241,6 +260,8 @@ class CodeXPCollectionCoordinator(
             choiceProgress.requiredXP,
             migration?.takeIf { it.noticePending }?.let { CodeXPBundle.message("collection.migration.notice", it.retroactiveItems) },
             storageProblem,
+            unseenCount,
+            readOnly,
         )
     }
 
@@ -256,6 +277,20 @@ class CodeXPCollectionCoordinator(
         session: CollectionSession,
         id: String,
     ): CollectionResult = mutate(session) { engine.acknowledge(session, id) }
+
+    @Synchronized
+    fun acknowledgeAll(
+        session: CollectionSession,
+        visibleIds: Set<String>,
+    ): CollectionResult {
+        if (session !== store.session()) return CollectionResult(CollectionOutcome.STALE_SESSION)
+        if (readOnly) return CollectionResult(CollectionOutcome.READ_ONLY_STATE)
+        // This command only changes seen markers. Do not reconcile and save unrelated rewards first.
+        val before = store.snapshot()
+        val result = engine.acknowledgeAll(session, visibleIds)
+        if (result.outcome != CollectionOutcome.APPLIED) return result
+        return if (commit(record.detachedCopy(), before, "collection.mark.all.failed")) result else CollectionResult(CollectionOutcome.SAVE_FAILED)
+    }
 
     @Synchronized
     fun choose(
@@ -364,15 +399,16 @@ class CodeXPCollectionCoordinator(
     private fun commit(
         candidate: CodeXPCollectionRecord,
         before: CodeXPCollectionState,
+        failureMessage: String = "collection.error.save.retry",
     ): Boolean {
         candidate.collection = store.snapshot()
         candidate.checkpoint = profile.detachedCopy().apply { collectionGeneration = candidate.generation }
         try {
             persistence.save(candidate)
         } catch (_: IOException) {
-            store = CollectionStore(before)
-            engine = CollectionEngine(content.catalog, store)
-            storageProblem = CodeXPBundle.message("collection.error.save.retry")
+            // A failed write restores data, but does not replace the profile the windows are viewing.
+            store.restore(before)
+            storageProblem = CodeXPBundle.message(failureMessage)
             return false
         }
         val previousRights = record.collection.creditedEntitlements["postcap.intervals.v1"] ?: 0

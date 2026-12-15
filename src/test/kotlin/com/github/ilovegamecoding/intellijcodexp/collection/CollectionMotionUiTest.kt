@@ -16,6 +16,7 @@ import com.github.ilovegamecoding.intellijcodexp.presentation.collection.Collect
 import com.github.ilovegamecoding.intellijcodexp.presentation.dashboard.CodeXPDashboardController
 import com.github.ilovegamecoding.intellijcodexp.presentation.dashboard.CodeXPDashboardPanel
 import com.github.ilovegamecoding.intellijcodexp.presentation.dashboard.DashboardPalette
+import com.github.ilovegamecoding.intellijcodexp.presentation.dashboard.DashboardSnapshot
 import com.github.ilovegamecoding.intellijcodexp.presentation.dashboard.number
 import com.github.ilovegamecoding.intellijcodexp.services.CodeXPCollectionPersistence
 import com.github.ilovegamecoding.intellijcodexp.services.CodeXPService
@@ -544,10 +545,42 @@ class CollectionMotionUiTest : BasePlatformTestCase() {
                 JBColor.setDark(dark)
                 val service = CodeXPService(MemoryCollectionPersistence())
                 service.loadState(CollectionProductFixtures.profile())
+                if (export) {
+                    service.state.nickname = "Alex"
+                    service.state.xp += 1640
+                    service.state.challenges
+                        .getValue(Event.TYPING)
+                        .progress = 72
+                }
                 val panel = CodeXPCollectionPanel(service) { false }
                 try {
                     if (export) println("Collection preview: ${manager.javaClass.simpleName}, theme=${theme?.name}, dark=$dark, back=${panel.back.icon.javaClass.simpleName}, field=${UIManager.getColor("TextField.background")}")
                     panel.apply(service.collectionSnapshot())
+
+                    val migrationButton =
+                        descendants(panel).filterIsInstance<JButton>().single { it.text == CodeXPBundle.message("collection.migration.acknowledge") }
+                    val bundleName = "messages.CodeXPBundle"
+                    for (locale in listOf(java.util.Locale.ENGLISH, java.util.Locale.KOREAN)) {
+                        panel.markAll.text =
+                            java.util.ResourceBundle
+                                .getBundle(bundleName, locale)
+                                .getString("collection.mark.all")
+                        migrationButton.text =
+                            java.util.ResourceBundle
+                                .getBundle(bundleName, locale)
+                                .getString("collection.migration.acknowledge")
+                        for ((width, height) in listOf(230 to 300, 260 to 370, 640 to 370)) {
+                            layoutAt(panel, JBUI.scale(width), JBUI.scale(height))
+                            val button = panel.markAll
+                            assertTrue(button.isVisible && migrationButton.isVisible)
+                            assertTrue("Clipped ${button.text} in ${width}x$height", button.getFontMetrics(button.font).stringWidth(button.text) <= button.width - button.insets.left - button.insets.right)
+                            assertFalse(button.bounds.intersects(migrationButton.bounds))
+                            assertTrue(button.parent.bounds.maxY <= panel.height)
+                            assertTrue("Footer must leave a usable list in ${width}x$height", panel.scroll.height >= JBUI.scale(48))
+                        }
+                    }
+                    panel.markAll.text = CodeXPBundle.message("collection.mark.all")
+                    migrationButton.text = CodeXPBundle.message("collection.migration.acknowledge")
 
                     fun capture(
                         name: String,
@@ -555,9 +588,11 @@ class CollectionMotionUiTest : BasePlatformTestCase() {
                         height: Int,
                     ) {
                         layoutAt(panel, width, height)
-                        val img = BufferedImage(width, height, BufferedImage.TYPE_INT_RGB)
+                        val scale = if (export) 2 else 1
+                        val img = BufferedImage(width * scale, height * scale, BufferedImage.TYPE_INT_RGB)
                         val g = img.createGraphics()
                         try {
+                            g.scale(scale.toDouble(), scale.toDouble())
                             panel.paint(g)
                         } finally {
                             g.dispose()
@@ -571,12 +606,28 @@ class CollectionMotionUiTest : BasePlatformTestCase() {
                     }
                     capture("migration", 280, 650)
                     descendants(panel).filterIsInstance<JButton>().single { it.text == CodeXPBundle.message("collection.migration.acknowledge") }.doClick()
-                    panel.grid.selectedIndex = 0
+                    panel.grid.selectedIndex = (0 until panel.model.size).first { panel.model[it].id == "crest.wings.level" }
                     panel.primary.doClick()
                     assertTrue(panel.grid.selectedValue.equipped)
                     panel.closeDetail.doClick()
                     capture("narrow", 250, 650)
                     capture("gallery", 380, 690)
+                    if (export) {
+                        val dashboard = CodeXPDashboardPanel { false }
+                        try {
+                            dashboard.apply(DashboardSnapshot.from(service.state))
+                            dashboard.applyCollection(service.collectionSnapshot())
+                            layoutAt(dashboard, 380, 690)
+                            val image = BufferedImage(760, 1380, BufferedImage.TYPE_INT_RGB)
+                            val g = image.createGraphics()
+                            g.scale(2.0, 2.0)
+                            dashboard.paint(g)
+                            g.dispose()
+                            ImageIO.write(image, "png", File("build/reports/collection-layout/dashboard-${if (dark) "dark" else "light"}.png"))
+                        } finally {
+                            dashboard.dispose()
+                        }
+                    }
                     panel.filter.selectedItem = CollectionFilter.LOCKED
                     capture("locked-gallery", 380, 690)
                     panel.grid.selectedIndex = (0 until panel.model.size).first { !panel.model[it].owned && !panel.model[it].choice }
