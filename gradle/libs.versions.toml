@@ -6,7 +6,7 @@ intellijPlatform = "2.20.1"
 kotlin = "2.5.0"
 kover = "0.9.11"
 ktlint = "1.8.0"
-ktlintGradle = "15.0.0"
+ktlintGradle = "15.0.1"
 
 [libraries]
 junit = { group = "junit", name = "junit", version.ref = "junit" }
